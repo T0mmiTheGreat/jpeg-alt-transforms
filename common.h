@@ -30,6 +30,11 @@ enum {
 	RET_LAST
 };
 
+enum transform_type {
+	TRANSF_DCT,
+	TRANSF_DCHT,
+};
+
 /* zig-zag scan to raster scan */
 static const uint8_t zigzag[64] = {
 	 0,  1,  8, 16,  9,  2,  3, 10,
@@ -58,6 +63,9 @@ struct qtable {
 
 struct component {
 	/* Horizontal sampling factor, Vertical sampling factor */
+	/* For the luminance component of color images this can be either 1 or 2 as specified by the corresponding command line parameter */
+	/* For other components both values are 1 */
+	/* For unused components the value is 0 */
 	uint8_t H, V;
 	/* Quantization table destination selector */
 	uint8_t Tq;
@@ -126,13 +134,13 @@ struct context {
 	 * which the quantization table shall be installed */
 	struct qtable qtable[4];
 
-	/*  Sample precision */
+	/*  Sample precision - number of bits per component (usually 8 or 16) */
 	uint8_t P;
 
-	/* Number of lines, Number of samples per line */
+	/* Number of lines, Number of samples per line - height, width */
 	uint16_t Y, X;
 
-	/* Number of image components in frame */
+	/* Number of image components in frame - typically 3 for color images (RGB, YCbCr) and 1 for grayscale images */
 	uint8_t Nf;
 
 	struct component component[256];
@@ -152,8 +160,11 @@ struct context {
 	/* seq. number */
 	size_t mblocks;
 
+	/* Maximum horizontal/vertical sampling factor */
 	uint8_t max_H, max_V;
 };
+
+int parse_transform_type(const char *s, enum transform_type *transform_type);
 
 void init_huffenc(struct huffenc *huffenc);
 

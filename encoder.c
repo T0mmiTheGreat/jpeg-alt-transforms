@@ -73,6 +73,8 @@ struct params {
 	int q;
 
 	int optimize;
+
+	enum transform_type transform_type;
 };
 
 void init_params(struct params *params)
@@ -85,6 +87,8 @@ void init_params(struct params *params)
 	params->q = 75;
 
 	params->optimize = 1;
+
+	params->transform_type = TRANSF_DCT;
 }
 
 int read_image(struct context *context, FILE *stream, struct params *params)
@@ -172,7 +176,19 @@ int read_image(struct context *context, FILE *stream, struct params *params)
 	return RET_SUCCESS;
 }
 
-/* read_image(), conv_frame_to_blocks(), forward_dct(), quantize() */
+int transform(struct context *context, struct params *params)
+{
+	switch (params->transform_type) {
+		case TRANSF_DCT:
+			return forward_dct(context);
+		case TRANSF_DCHT:
+			return forward_dcht(context);
+	}
+
+	return RET_FAILURE_LOGIC_ERROR;
+}
+
+/* read_image(), conv_frame_to_blocks(), transform(), quantize() */
 int prologue(struct context *context, FILE *i_stream, struct params *params)
 {
 	int err;
@@ -183,7 +199,7 @@ int prologue(struct context *context, FILE *i_stream, struct params *params)
 	err = conv_frame_to_blocks(context);
 	RETURN_IF(err);
 
-	err = forward_dct(context);
+	err = transform(context, params);
 	RETURN_IF(err);
 
 	err = quantize(context);
@@ -674,7 +690,7 @@ int main(int argc, char *argv[])
 
 	int opt;
 
-	while ((opt = getopt(argc, argv, "h:v:q:o:")) != -1) {
+	while ((opt = getopt(argc, argv, "h:v:q:o:t:")) != -1) {
 		switch (opt) {
 			case 'h':
 				params.H = atoi(optarg);
@@ -688,8 +704,16 @@ int main(int argc, char *argv[])
 			case 'o':
 				params.optimize = atoi(optarg);
 				break;
+			case 't':
+				if (parse_transform_type(optarg, &params.transform_type)) {
+					break;
+				}
+				// fallthrough
 			default:
-				fprintf(stderr, "Usage: %s [-h factor] [-v factor] [-q quality] [-o value] input.{ppm|pgm} output.jpg\n",
+				fprintf(stderr, "Usage: %s [-h factor] [-v factor] [-q quality] [-o value] [-t transform] input.{ppm|pgm} output.jpg\n"
+								"\"transform\" can be one of the following:\n"
+								"  DCT  - Discrete cosine transform (default)\n"
+								"  DChT - Discrete Chebyshev transform\n",
 					argv[0]);
 				return 1;
 		}

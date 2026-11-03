@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <inttypes.h>
 #include <assert.h>
+#include <unistd.h>
 #include "common.h"
 #include "io.h"
 #include "huffman.h"
@@ -15,6 +16,8 @@ const char *Pq_to_str[] = {
 	[0] = "8-bit",
 	[1] = "16-bit"
 };
+
+static enum transform_type g_transform_type = TRANSF_DCT;
 
 /* B.2.4.1 Quantization table-specification syntax */
 int parse_qtable(FILE *stream, struct context *context)
@@ -430,6 +433,17 @@ int parse_comment(FILE *stream, uint16_t len)
 	return RET_SUCCESS;
 }
 
+int inverse_transform(struct context *context)
+{
+	switch (g_transform_type) {
+		case TRANSF_DCT:
+			return inverse_dct(context);
+		case TRANSF_DCHT:
+			return inverse_dcht(context);
+	}
+	return RET_FAILURE_LOGIC_ERROR;
+}
+
 int write_image(struct context *context, const char *path)
 {
 	int err;
@@ -459,7 +473,7 @@ int epilogue(struct context *context, const char *path)
 
 	err = dequantize(context);
 	RETURN_IF(err);
-	err = inverse_dct(context);
+	err = inverse_transform(context);
 	RETURN_IF(err);
 	err = conv_blocks_to_frame(context);
 	RETURN_IF(err);
@@ -702,8 +716,27 @@ int process_jpeg_file(const char *i_path, const char *o_path)
 
 int main(int argc, char *argv[])
 {
-	const char *i_path = argc > 1 ? argv[1] : "Lenna.jpg";
-	const char *o_path = argc > 2 ? argv[2] : NULL;
+	int opt;
+
+	while ((opt = getopt(argc, argv, "t:")) != -1) {
+		switch (opt) {
+			case 't':
+				if (parse_transform_type(optarg, &g_transform_type)) {
+					break;
+				}
+				// fallthrough
+			default:
+				fprintf(stderr, "Usage: %s [-t transform] input.jpg output.{ppm|pgm}\n"
+								"\"transform\" can be one of the following:\n"
+								"  DCT  - Discrete cosine transform (default)\n"
+								"  DChT - Discrete Chebyshev transform\n",
+					argv[0]);
+				return 1;
+		}
+	}
+
+	const char *i_path = optind + 0 < argc ? argv[optind + 0] : "Lenna.jpg";
+	const char *o_path = optind + 1 < argc ? argv[optind + 1] : NULL;
 
 	int err = process_jpeg_file(i_path, o_path);
 

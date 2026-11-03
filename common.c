@@ -7,6 +7,21 @@
 #include "huffman.h"
 #include "coeffs.h"
 
+int parse_transform_type(const char *s, enum transform_type *transform_type)
+{
+	if (strcasecmp(s, "dct") == 0) {
+		*transform_type = TRANSF_DCT;
+		return 1;
+	}
+	else if (strcasecmp(s, "dcht") == 0) {
+		*transform_type = TRANSF_DCHT;
+		return 1;
+	}
+	else {
+		return 0;
+	}
+}
+
 int init_qtable(struct qtable *qtable)
 {
 	assert(qtable != NULL);

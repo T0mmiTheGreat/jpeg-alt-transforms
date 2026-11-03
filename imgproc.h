@@ -15,6 +15,10 @@ int inverse_dct(struct context *context);
 
 int forward_dct(struct context *context);
 
+int inverse_dcht(struct context *context);
+
+int forward_dcht(struct context *context);
+
 int conv_blocks_to_frame(struct context *context);
 
 int conv_frame_to_blocks(struct context *context);
