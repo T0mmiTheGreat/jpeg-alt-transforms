@@ -17,6 +17,10 @@ int parse_transform_type(const char *s, enum transform_type *transform_type)
 		*transform_type = TRANSF_DCHT;
 		return 1;
 	}
+	else if (strcasecmp(s, "wht") == 0) {
+		*transform_type = TRANSF_WHT;
+		return 1;
+	}
 	else {
 		return 0;
 	}

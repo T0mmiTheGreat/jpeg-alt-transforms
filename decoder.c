@@ -440,6 +440,8 @@ int inverse_transform(struct context *context)
 			return inverse_dct(context);
 		case TRANSF_DCHT:
 			return inverse_dcht(context);
+		case TRANSF_WHT:
+			return inverse_wht(context);
 	}
 	return RET_FAILURE_LOGIC_ERROR;
 }
@@ -729,7 +731,8 @@ int main(int argc, char *argv[])
 				fprintf(stderr, "Usage: %s [-t transform] input.jpg output.{ppm|pgm}\n"
 								"\"transform\" can be one of the following:\n"
 								"  DCT  - Discrete cosine transform (default)\n"
-								"  DChT - Discrete Chebyshev transform\n",
+								"  DChT - Discrete Chebyshev transform\n"
+								"  WHT  - Walsh-Hadamard transform\n",
 					argv[0]);
 				return 1;
 		}

@@ -183,6 +183,8 @@ int transform(struct context *context, struct params *params)
 			return forward_dct(context);
 		case TRANSF_DCHT:
 			return forward_dcht(context);
+		case TRANSF_WHT:
+			return forward_wht(context);
 	}
 
 	return RET_FAILURE_LOGIC_ERROR;
@@ -713,7 +715,8 @@ int main(int argc, char *argv[])
 				fprintf(stderr, "Usage: %s [-h factor] [-v factor] [-q quality] [-o value] [-t transform] input.{ppm|pgm} output.jpg\n"
 								"\"transform\" can be one of the following:\n"
 								"  DCT  - Discrete cosine transform (default)\n"
-								"  DChT - Discrete Chebyshev transform\n",
+								"  DChT - Discrete Chebyshev transform\n"
+								"  WHT  - Walsh-Hadamard transform\n",
 					argv[0]);
 				return 1;
 		}
