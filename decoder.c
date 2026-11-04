@@ -442,6 +442,8 @@ int inverse_transform(struct context *context)
 			return inverse_dcht(context);
 		case TRANSF_WHT:
 			return inverse_wht(context);
+		case TRANSF_DHT:
+			return inverse_dht(context);
 	}
 	return RET_FAILURE_LOGIC_ERROR;
 }
@@ -732,7 +734,8 @@ int main(int argc, char *argv[])
 								"\"transform\" can be one of the following:\n"
 								"  DCT  - Discrete cosine transform (default)\n"
 								"  DChT - Discrete Chebyshev transform\n"
-								"  WHT  - Walsh-Hadamard transform\n",
+								"  WHT  - Walsh-Hadamard transform\n"
+								"  DHT  - Discrete Hartley transform\n",
 					argv[0]);
 				return 1;
 		}

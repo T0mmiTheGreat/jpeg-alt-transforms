@@ -23,6 +23,10 @@ int inverse_wht(struct context *context);
 
 int forward_wht(struct context *context);
 
+int inverse_dht(struct context *context);
+
+int forward_dht(struct context *context);
+
 int conv_blocks_to_frame(struct context *context);
 
 int conv_frame_to_blocks(struct context *context);

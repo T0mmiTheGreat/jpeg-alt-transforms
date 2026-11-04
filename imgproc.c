@@ -90,6 +90,11 @@ static float C(int u)
 	return 1.f;
 }
 
+static float casf(float x)
+{
+	return cosf(x) + sinf(x);
+}
+
 float lut[8][8];
 
 void init_lut_dct(void)
@@ -138,6 +143,19 @@ void init_lut_wht(void)
 	for (int x = 0; x < 8; ++x) {
 		for (int u = 0; u < 8; ++u) {
 			lut[x][u] = coef_dict[coef_map[x][u]];
+		}
+	}
+}
+
+void init_lut_dht(int inverse)
+{
+	static const int coef_idxs[8] = {0, 1, 7, 2, 6, 5, 3, 4};
+
+	for (int x = 0; x < 8; ++x) {
+		for (int u = 0; u < 8; ++u) {
+			int coef_idx = coef_idxs[u];
+			lut[x][u] = casf(2.f * coef_idx * M_PI * x / 8.f);
+			if (inverse) lut[x][u] /= 8;
 		}
 	}
 }
@@ -287,6 +305,18 @@ int inverse_wht(struct context *context)
 int forward_wht(struct context *context)
 {
 	init_lut_wht();
+	return forward_lut_transform(context);
+}
+
+int inverse_dht(struct context *context)
+{
+	init_lut_dht(1);
+	return inverse_lut_transform(context);
+}
+
+int forward_dht(struct context *context)
+{
+	init_lut_dht(0);
 	return forward_lut_transform(context);
 }
 
