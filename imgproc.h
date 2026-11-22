@@ -27,6 +27,14 @@ int inverse_dht(struct context *context);
 
 int forward_dht(struct context *context);
 
+int inverse_cdf53(struct context *context);
+
+int forward_cdf53(struct context *context);
+
+int inverse_cdf97(struct context *context);
+
+int forward_cdf97(struct context *context);
+
 int conv_blocks_to_frame(struct context *context);
 
 int conv_frame_to_blocks(struct context *context);

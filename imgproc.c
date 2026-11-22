@@ -216,13 +216,15 @@ int inverse_lut_transform(struct context *context)
 {
 	assert(context != NULL);
 
+	int err;
+
 	/* precision */
 	uint8_t P = context->P;
 	int shift = 1 << (P - 1);
 
 	for (int i = 0; i < 256; ++i) {
 		if (context->component[i].int_buffer != NULL) {
-			printf("IDCT on component %i...\n", i);
+			printf("Inverse transform on component %i...\n", i);
 
 			size_t blocks = context->component[i].b_x * context->component[i].b_y;
 
@@ -239,6 +241,9 @@ int inverse_lut_transform(struct context *context)
 		}
 	}
 
+	err = conv_blocks_to_frame(context);
+	RETURN_IF(err);
+
 	return RET_SUCCESS;
 }
 
@@ -246,13 +251,16 @@ int forward_lut_transform(struct context *context)
 {
 	assert(context != NULL);
 
+	int err = conv_frame_to_blocks(context);
+	RETURN_IF(err);
+
 	/* precision */
 	uint8_t P = context->P;
 	int shift = 1 << (P - 1);
 
 	for (int i = 0; i < 256; ++i) {
 		if (context->component[i].int_buffer != NULL) {
-			printf("FDCT on component %i...\n", i);
+			printf("Forward transform on component %i...\n", i);
 
 			size_t blocks = context->component[i].b_x * context->component[i].b_y;
 
@@ -318,6 +326,351 @@ int forward_dht(struct context *context)
 {
 	init_lut_dht(0);
 	return forward_lut_transform(context);
+}
+
+static void lifting_predict(float *buffer, int step, size_t size, float p)
+{
+	for (size_t i = 0; i < size/2; i++, buffer += 2*step) {
+		float pred = *buffer;
+		float *curr = buffer + step;
+		// if at the last index, succ is the same as pred
+		float succ = (i+1 == size/2) ? pred : *(curr + step);
+		*curr += p * (pred + succ);
+	}
+}
+
+static void lifting_update(float *buffer, int step, size_t size, float p)
+{
+	for (size_t i = 0; i < size/2; i++, buffer += 2*step) {
+		float succ = *(buffer + step);
+		float *curr = buffer;
+		float pred = (i == 0) ? succ : *(buffer - step);
+		*curr += p * (pred + succ);
+	}
+}
+
+static void lifting_scale(float *buffer, int step, size_t size, float p)
+{
+	for (size_t i = 0; i < size/2; i++, buffer += 2*step) {
+		*buffer *= p;
+		*(buffer + step) /= -p;
+	}
+}
+
+static void lifting(float *buffer, int step, size_t size, float p1, float p2, float scale)
+{
+	lifting_predict(buffer, step, size, p1);
+	lifting_update(buffer, step, size, p2);
+	if (scale != 1.f) lifting_scale(buffer, step, size, scale);
+}
+
+static void undo_lifting_predict(float *buffer, int step, size_t size, float p)
+{
+	for (size_t i = 0; i < size/2; i++, buffer += 2*step) {
+		float pred = *buffer;
+		float *curr = buffer + step;
+		// if at the last index, succ is the same as pred
+		float succ = (i+1 == size/2) ? pred : *(curr + step);
+		*curr -= p * (pred + succ);
+	}
+}
+
+static void undo_lifting_update(float *buffer, int step, size_t size, float p)
+{
+	for (size_t i = 0; i < size/2; i++, buffer += 2*step) {
+		float succ = *(buffer + step);
+		float *curr = buffer;
+		float pred = (i == 0) ? succ : *(buffer - step);
+		*curr -= p * (pred + succ);
+	}
+}
+
+static void undo_lifting_scale(float *buffer, int step, size_t size, float p)
+{
+	for (size_t i = 0; i < size/2; i++, buffer += 2*step) {
+		*buffer /= p;
+		*(buffer + step) *= -p;
+	}
+}
+
+static void undo_lifting(float *buffer, int step, size_t size, float p1, float p2, float scale)
+{
+	if (scale != 1.f) undo_lifting_scale(buffer, step, size, scale);
+	undo_lifting_update(buffer, step, size, p2);
+	undo_lifting_predict(buffer, step, size, p1);
+}
+
+static void cdf_buffer_reorder(float *buffer, const int map[8], int step)
+{
+	float tmp[8];
+	for (int i = 0; i < 8; i++) tmp[i] = buffer[i*step];
+	for (int i = 0; i < 8; i++) buffer[i*step] = tmp[map[i]];
+}
+
+static void cdf_block_reorder(struct flt_block *flt_block, const int map[8])
+{
+	for (int y = 0; y < 8; y++) {
+		cdf_buffer_reorder(flt_block->c + (y*8), map, 1);
+	}
+	for (int x = 0; x < 8; x++) {
+		cdf_buffer_reorder(flt_block->c + x, map, 8);
+	}
+}
+
+int inverse_cdf53(struct context *context)
+{
+	static const float ALPHA = -0.5f;
+	static const float BETA  = 0.25f;
+	static const float SCALE = 1.23f;
+	static const int INDEX_MAP[8] = {0, 4, 2, 5, 1, 6, 3, 7};
+
+	assert(context != NULL);
+
+	int err;
+
+	for (int i = 0; i < 256; ++i) {
+		struct component *component = &context->component[i];
+		if (component->int_buffer != NULL) {
+			size_t block_count = component->b_x * component->b_y;
+			for (size_t j = 0; j < block_count; j++) {
+				cdf_block_reorder(&component->flt_buffer[j], INDEX_MAP);
+			}
+		}
+	}
+
+	err = conv_blocks_to_frame(context);
+	RETURN_IF(err);
+
+	/* precision */
+	uint8_t P = context->P;
+	int shift = 1 << (P - 1);
+
+	for (int i = 0; i < 256; ++i) {
+		struct component *component = &context->component[i];
+		if (component->int_buffer != NULL) {
+			printf("Inverse transform on component %i...\n", i);
+
+			size_t width = component->b_x * 8;
+			size_t height = component->b_y * 8;
+
+			for (size_t c = 0; c < width; c++) {
+				float *buffer = component->frame_buffer + c;
+				undo_lifting(buffer, width * 4, height / 4, ALPHA, BETA, SCALE);
+				undo_lifting(buffer, width * 2, height / 2, ALPHA, BETA, SCALE);
+				undo_lifting(buffer, width * 1, height / 1, ALPHA, BETA, SCALE);
+			}
+
+			for (size_t r = 0; r < height; r++) {
+				float *buffer = component->frame_buffer + (r*width);
+				undo_lifting(buffer, 4, width / 4, ALPHA, BETA, SCALE);
+				undo_lifting(buffer, 2, width / 2, ALPHA, BETA, SCALE);
+				undo_lifting(buffer, 1, width / 1, ALPHA, BETA, SCALE);
+			}
+
+			// level shift
+			size_t img_size = width * height;
+			for (size_t j = 0; j < img_size; j++) {
+				component->frame_buffer[j] += shift;
+			}
+		}
+	}
+
+	return RET_SUCCESS;
+}
+
+int forward_cdf53(struct context *context)
+{
+	static const float ALPHA = -0.5f;
+	static const float BETA  = 0.25f;
+	static const float SCALE = 1.23f;
+	static const int INDEX_MAP[8] = {0, 4, 2, 6, 1, 3, 5, 7};
+
+	assert(context != NULL);
+
+	/* precision */
+	uint8_t P = context->P;
+	int shift = 1 << (P - 1);
+
+	for (int i = 0; i < 256; ++i) {
+		struct component *component = &context->component[i];
+		if (component->int_buffer != NULL) {
+			printf("Forward transform on component %i...\n", i);
+
+			size_t width = component->b_x * 8;
+			size_t height = component->b_y * 8;
+
+			// level shift
+			size_t img_size = width * height;
+			for (size_t j = 0; j < img_size; j++) {
+				component->frame_buffer[j] -= shift;
+			}
+
+			for (size_t r = 0; r < height; r++) {
+				float *buffer = component->frame_buffer + (r*width);
+				lifting(buffer, 1, width / 1, ALPHA, BETA, SCALE);
+				lifting(buffer, 2, width / 2, ALPHA, BETA, SCALE);
+				lifting(buffer, 4, width / 4, ALPHA, BETA, SCALE);
+			}
+
+			for (size_t c = 0; c < width; c++) {
+				float *buffer = component->frame_buffer + c;
+				lifting(buffer, width * 1, height / 1, ALPHA, BETA, SCALE);
+				lifting(buffer, width * 2, height / 2, ALPHA, BETA, SCALE);
+				lifting(buffer, width * 4, height / 4, ALPHA, BETA, SCALE);
+			}
+		}
+	}
+
+	int err = conv_frame_to_blocks(context);
+	RETURN_IF(err);
+
+	for (int i = 0; i < 256; ++i) {
+		struct component *component = &context->component[i];
+		if (component->int_buffer != NULL) {
+			size_t block_count = component->b_x * component->b_y;
+			for (size_t j = 0; j < block_count; j++) {
+				cdf_block_reorder(&component->flt_buffer[j], INDEX_MAP);
+			}
+		}
+	}
+
+	return RET_SUCCESS;
+}
+
+int inverse_cdf97(struct context *context)
+{
+	static const float ALPHA = -1.5861343f;
+	static const float BETA  = -0.052980119f;
+	static const float GAMMA = 0.88291108f;
+	static const float DELTA = 0.44350685f;
+	static const float SCALE = 1.1496044f;
+	static const int INDEX_MAP[8] = {0, 4, 2, 5, 1, 6, 3, 7};
+
+	assert(context != NULL);
+
+	int err;
+
+	for (int i = 0; i < 256; ++i) {
+		struct component *component = &context->component[i];
+		if (component->int_buffer != NULL) {
+			size_t block_count = component->b_x * component->b_y;
+			for (size_t j = 0; j < block_count; j++) {
+				cdf_block_reorder(&component->flt_buffer[j], INDEX_MAP);
+			}
+		}
+	}
+
+	err = conv_blocks_to_frame(context);
+	RETURN_IF(err);
+
+	/* precision */
+	uint8_t P = context->P;
+	int shift = 1 << (P - 1);
+
+	for (int i = 0; i < 256; ++i) {
+		struct component *component = &context->component[i];
+		if (component->int_buffer != NULL) {
+			printf("Inverse transform on component %i...\n", i);
+
+			size_t width = component->b_x * 8;
+			size_t height = component->b_y * 8;
+
+			for (size_t c = 0; c < width; c++) {
+				float *buffer = component->frame_buffer + c;
+				undo_lifting(buffer, width * 4, height / 4, GAMMA, DELTA, SCALE);
+				undo_lifting(buffer, width * 4, height / 4, ALPHA, BETA, 1.0f);
+				undo_lifting(buffer, width * 2, height / 2, GAMMA, DELTA, SCALE);
+				undo_lifting(buffer, width * 2, height / 2, ALPHA, BETA, 1.0f);
+				undo_lifting(buffer, width * 1, height / 1, GAMMA, DELTA, SCALE);
+				undo_lifting(buffer, width * 1, height / 1, ALPHA, BETA, 1.0f);
+			}
+
+			for (size_t r = 0; r < height; r++) {
+				float *buffer = component->frame_buffer + (r*width);
+				undo_lifting(buffer, 4, width / 4, GAMMA, DELTA, SCALE);
+				undo_lifting(buffer, 4, width / 4, ALPHA, BETA, 1.0f);
+				undo_lifting(buffer, 2, width / 2, GAMMA, DELTA, SCALE);
+				undo_lifting(buffer, 2, width / 2, ALPHA, BETA, 1.0f);
+				undo_lifting(buffer, 1, width / 1, GAMMA, DELTA, SCALE);
+				undo_lifting(buffer, 1, width / 1, ALPHA, BETA, 1.0f);
+			}
+
+			// level shift
+			size_t img_size = width * height;
+			for (size_t j = 0; j < img_size; j++) {
+				component->frame_buffer[j] += shift;
+			}
+		}
+	}
+
+	return RET_SUCCESS;
+}
+
+int forward_cdf97(struct context *context)
+{
+	static const float ALPHA = -1.5861343f;
+	static const float BETA  = -0.052980119f;
+	static const float GAMMA = 0.88291108f;
+	static const float DELTA = 0.44350685f;
+	static const float SCALE = 1.1496044f;
+	static const int INDEX_MAP[8] = {0, 4, 2, 6, 1, 3, 5, 7};
+
+	assert(context != NULL);
+
+	/* precision */
+	uint8_t P = context->P;
+	int shift = 1 << (P - 1);
+
+	for (int i = 0; i < 256; ++i) {
+		struct component *component = &context->component[i];
+		if (component->int_buffer != NULL) {
+			printf("Forward transform on component %i...\n", i);
+
+			size_t width = component->b_x * 8;
+			size_t height = component->b_y * 8;
+
+			// level shift
+			size_t img_size = width * height;
+			for (size_t j = 0; j < img_size; j++) {
+				component->frame_buffer[j] -= shift;
+			}
+
+			for (size_t r = 0; r < height; r++) {
+				float *buffer = component->frame_buffer + (r*width);
+				lifting(buffer, 1, width / 1, ALPHA, BETA, 1.0f);
+				lifting(buffer, 1, width / 1, GAMMA, DELTA, SCALE);
+				lifting(buffer, 2, width / 2, ALPHA, BETA, 1.0f);
+				lifting(buffer, 2, width / 2, GAMMA, DELTA, SCALE);
+				lifting(buffer, 4, width / 4, ALPHA, BETA, 1.0f);
+				lifting(buffer, 4, width / 4, GAMMA, DELTA, SCALE);
+			}
+
+			for (size_t c = 0; c < width; c++) {
+				float *buffer = component->frame_buffer + c;
+				lifting(buffer, width * 1, height / 1, ALPHA, BETA, 1.0f);
+				lifting(buffer, width * 1, height / 1, GAMMA, DELTA, SCALE);
+				lifting(buffer, width * 2, height / 2, ALPHA, BETA, 1.0f);
+				lifting(buffer, width * 2, height / 2, GAMMA, DELTA, SCALE);
+				lifting(buffer, width * 4, height / 4, ALPHA, BETA, 1.0f);
+				lifting(buffer, width * 4, height / 4, GAMMA, DELTA, SCALE);
+			}
+		}
+	}
+
+	int err = conv_frame_to_blocks(context);
+	RETURN_IF(err);
+
+	for (int i = 0; i < 256; ++i) {
+		struct component *component = &context->component[i];
+		if (component->int_buffer != NULL) {
+			size_t block_count = component->b_x * component->b_y;
+			for (size_t j = 0; j < block_count; j++) {
+				cdf_block_reorder(&component->flt_buffer[j], INDEX_MAP);
+			}
+		}
+	}
+
+	return RET_SUCCESS;
 }
 
 /* convert floating-point blocks to frame buffers (for each component) */

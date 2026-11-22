@@ -187,6 +187,10 @@ int transform(struct context *context, struct params *params)
 			return forward_wht(context);
 		case TRANSF_DHT:
 			return forward_dht(context);
+		case TRANSF_CDF53:
+			return forward_cdf53(context);
+		case TRANSF_CDF97:
+			return forward_cdf97(context);
 	}
 
 	return RET_FAILURE_LOGIC_ERROR;
@@ -198,9 +202,6 @@ int prologue(struct context *context, FILE *i_stream, struct params *params)
 	int err;
 
 	err = read_image(context, i_stream, params);
-	RETURN_IF(err);
-
-	err = conv_frame_to_blocks(context);
 	RETURN_IF(err);
 
 	err = transform(context, params);
@@ -716,10 +717,12 @@ int main(int argc, char *argv[])
 			default:
 				fprintf(stderr, "Usage: %s [-h factor] [-v factor] [-q quality] [-o value] [-t transform] input.{ppm|pgm} output.jpg\n"
 								"\"transform\" can be one of the following:\n"
-								"  DCT  - Discrete cosine transform (default)\n"
-								"  DChT - Discrete Chebyshev transform\n"
-								"  WHT  - Walsh-Hadamard transform\n"
-								"  DHT  - Discrete Hartley transform\n",
+								"  DCT     - Discrete cosine transform (default)\n"
+								"  DChT    - Discrete Chebyshev transform\n"
+								"  WHT     - Walsh-Hadamard transform\n"
+								"  DHT     - Discrete Hartley transform\n"
+								"  CDF53   - Wavelet transform; Cohen-Daubechies-Feauveau 5/3\n"
+								"  CDF97   - Wavelet transform; Cohen-Daubechies-Feauveau 9/7\n",
 					argv[0]);
 				return 1;
 		}

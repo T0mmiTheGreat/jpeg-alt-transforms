@@ -25,6 +25,14 @@ int parse_transform_type(const char *s, enum transform_type *transform_type)
 		*transform_type = TRANSF_DHT;
 		return 1;
 	}
+	else if (strcasecmp(s, "cdf53") == 0) {
+		*transform_type = TRANSF_CDF53;
+		return 1;
+	}
+	else if (strcasecmp(s, "cdf97") == 0) {
+		*transform_type = TRANSF_CDF97;
+		return 1;
+	}
 	else {
 		return 0;
 	}

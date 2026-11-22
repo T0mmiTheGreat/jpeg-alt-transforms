@@ -35,6 +35,8 @@ enum transform_type {
 	TRANSF_DCHT,
 	TRANSF_WHT,
 	TRANSF_DHT,
+	TRANSF_CDF53,
+	TRANSF_CDF97,
 };
 
 /* zig-zag scan to raster scan */
