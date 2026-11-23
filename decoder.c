@@ -448,6 +448,10 @@ int inverse_transform(struct context *context)
 			return inverse_cdf53(context);
 		case TRANSF_CDF97:
 			return inverse_cdf97(context);
+		case TRANSF_CDF53RB:
+			return inverse_cdf53rb(context);
+		case TRANSF_CDF97RB:
+			return inverse_cdf97rb(context);
 	}
 	return RET_FAILURE_LOGIC_ERROR;
 }
@@ -739,7 +743,9 @@ int main(int argc, char *argv[])
 								"  WHT     - Walsh-Hadamard transform\n"
 								"  DHT     - Discrete Hartley transform\n"
 								"  CDF53   - Wavelet transform; Cohen-Daubechies-Feauveau 5/3\n"
-								"  CDF97   - Wavelet transform; Cohen-Daubechies-Feauveau 9/7\n",
+								"  CDF97   - Wavelet transform; Cohen-Daubechies-Feauveau 9/7\n"
+								"  CDF53rb - Red-black wavelet transform; Cohen-Daubechies-Feauveau 5/3\n"
+								"  CDF97rb - Red-black wavelet transform; Cohen-Daubechies-Feauveau 9/7\n",
 					argv[0]);
 				return 1;
 		}

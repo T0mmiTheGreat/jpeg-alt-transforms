@@ -60,7 +60,11 @@ void set_qtable(struct qtable *qtable, const unsigned int Q_ref[64], int q)
 	int sf = quality_to_sf(q);
 
 	for (int i = 0; i < 64; ++i) {
+#ifndef NOQUANT
 		qtable->Q[i] = clamp(1, (Q_ref[i] * sf + 50) / 100, 255);
+#else
+		qtable->Q[i] = 1;
+#endif
 	}
 }
 
@@ -191,6 +195,10 @@ int transform(struct context *context, struct params *params)
 			return forward_cdf53(context);
 		case TRANSF_CDF97:
 			return forward_cdf97(context);
+		case TRANSF_CDF53RB:
+			return forward_cdf53rb(context);
+		case TRANSF_CDF97RB:
+			return forward_cdf97rb(context);
 	}
 
 	return RET_FAILURE_LOGIC_ERROR;
@@ -209,6 +217,26 @@ int prologue(struct context *context, FILE *i_stream, struct params *params)
 
 	err = quantize(context);
 	RETURN_IF(err);
+
+#ifdef LOG_COEFFICIENTS
+	FILE *f = fopen("test.log", "w");
+	assert(f);
+	for (int comp = 0; comp < 256; comp++) {
+		if (context->component[comp].int_buffer != NULL) {
+			fprintf(f, "component %i\n\n", comp);
+			struct component *component = &context->component[comp];
+			for (size_t b = 0; b < component->b_x * component->b_y; b++) {
+				struct int_block *block = &component->int_buffer[b];
+				for (size_t i = 0; i < 64; i++) {
+					fprintf(f, "% 8.8" PRId32 " ", block->c[i]);
+					if (i % 8 == 7) fputc('\n', f);
+				}
+				fputc('\n', f);
+			}
+		}
+	}
+	fclose(f);
+#endif // LOG_COEFFICIENTS
 
 	return RET_SUCCESS;
 }
@@ -722,7 +750,9 @@ int main(int argc, char *argv[])
 								"  WHT     - Walsh-Hadamard transform\n"
 								"  DHT     - Discrete Hartley transform\n"
 								"  CDF53   - Wavelet transform; Cohen-Daubechies-Feauveau 5/3\n"
-								"  CDF97   - Wavelet transform; Cohen-Daubechies-Feauveau 9/7\n",
+								"  CDF97   - Wavelet transform; Cohen-Daubechies-Feauveau 9/7\n"
+								"  CDF53rb - Red-black wavelet transform; Cohen-Daubechies-Feauveau 5/3\n"
+								"  CDF97rb - Red-black wavelet transform; Cohen-Daubechies-Feauveau 9/7\n",
 					argv[0]);
 				return 1;
 		}

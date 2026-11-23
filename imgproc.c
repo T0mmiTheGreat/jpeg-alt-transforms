@@ -400,6 +400,9 @@ static void undo_lifting(float *buffer, int step, size_t size, float p1, float p
 	undo_lifting_predict(buffer, step, size, p1);
 }
 
+static const int INVERSE_CDF_INDEX_MAP[8] = {0, 4, 2, 5, 1, 6, 3, 7};
+static const int FORWARD_CDF_INDEX_MAP[8] = {0, 4, 2, 6, 1, 3, 5, 7};
+
 static void cdf_buffer_reorder(float *buffer, const int map[8], int step)
 {
 	float tmp[8];
@@ -417,12 +420,17 @@ static void cdf_block_reorder(struct flt_block *flt_block, const int map[8])
 	}
 }
 
+static const float CDF53_ALPHA = -0.5f;
+static const float CDF53_BETA  = 0.25f;
+static const float CDF53_SCALE = 1.23f;
+static const float CDF97_ALPHA = -1.5861343f;
+static const float CDF97_BETA  = -0.052980119f;
+static const float CDF97_GAMMA = 0.88291108f;
+static const float CDF97_DELTA = 0.44350685f;
+static const float CDF97_SCALE = 1.1496044f;
+
 int inverse_cdf53(struct context *context)
 {
-	static const float ALPHA = -0.5f;
-	static const float BETA  = 0.25f;
-	static const float SCALE = 1.23f;
-	static const int INDEX_MAP[8] = {0, 4, 2, 5, 1, 6, 3, 7};
 
 	assert(context != NULL);
 
@@ -433,7 +441,7 @@ int inverse_cdf53(struct context *context)
 		if (component->int_buffer != NULL) {
 			size_t block_count = component->b_x * component->b_y;
 			for (size_t j = 0; j < block_count; j++) {
-				cdf_block_reorder(&component->flt_buffer[j], INDEX_MAP);
+				cdf_block_reorder(&component->flt_buffer[j], INVERSE_CDF_INDEX_MAP);
 			}
 		}
 	}
@@ -455,16 +463,16 @@ int inverse_cdf53(struct context *context)
 
 			for (size_t c = 0; c < width; c++) {
 				float *buffer = component->frame_buffer + c;
-				undo_lifting(buffer, width * 4, height / 4, ALPHA, BETA, SCALE);
-				undo_lifting(buffer, width * 2, height / 2, ALPHA, BETA, SCALE);
-				undo_lifting(buffer, width * 1, height / 1, ALPHA, BETA, SCALE);
+				undo_lifting(buffer, width * 4, height / 4, CDF53_ALPHA, CDF53_BETA, CDF53_SCALE);
+				undo_lifting(buffer, width * 2, height / 2, CDF53_ALPHA, CDF53_BETA, CDF53_SCALE);
+				undo_lifting(buffer, width * 1, height / 1, CDF53_ALPHA, CDF53_BETA, CDF53_SCALE);
 			}
 
 			for (size_t r = 0; r < height; r++) {
 				float *buffer = component->frame_buffer + (r*width);
-				undo_lifting(buffer, 4, width / 4, ALPHA, BETA, SCALE);
-				undo_lifting(buffer, 2, width / 2, ALPHA, BETA, SCALE);
-				undo_lifting(buffer, 1, width / 1, ALPHA, BETA, SCALE);
+				undo_lifting(buffer, 4, width / 4, CDF53_ALPHA, CDF53_BETA, CDF53_SCALE);
+				undo_lifting(buffer, 2, width / 2, CDF53_ALPHA, CDF53_BETA, CDF53_SCALE);
+				undo_lifting(buffer, 1, width / 1, CDF53_ALPHA, CDF53_BETA, CDF53_SCALE);
 			}
 
 			// level shift
@@ -480,11 +488,6 @@ int inverse_cdf53(struct context *context)
 
 int forward_cdf53(struct context *context)
 {
-	static const float ALPHA = -0.5f;
-	static const float BETA  = 0.25f;
-	static const float SCALE = 1.23f;
-	static const int INDEX_MAP[8] = {0, 4, 2, 6, 1, 3, 5, 7};
-
 	assert(context != NULL);
 
 	/* precision */
@@ -507,16 +510,16 @@ int forward_cdf53(struct context *context)
 
 			for (size_t r = 0; r < height; r++) {
 				float *buffer = component->frame_buffer + (r*width);
-				lifting(buffer, 1, width / 1, ALPHA, BETA, SCALE);
-				lifting(buffer, 2, width / 2, ALPHA, BETA, SCALE);
-				lifting(buffer, 4, width / 4, ALPHA, BETA, SCALE);
+				lifting(buffer, 1, width / 1, CDF53_ALPHA, CDF53_BETA, CDF53_SCALE);
+				lifting(buffer, 2, width / 2, CDF53_ALPHA, CDF53_BETA, CDF53_SCALE);
+				lifting(buffer, 4, width / 4, CDF53_ALPHA, CDF53_BETA, CDF53_SCALE);
 			}
 
 			for (size_t c = 0; c < width; c++) {
 				float *buffer = component->frame_buffer + c;
-				lifting(buffer, width * 1, height / 1, ALPHA, BETA, SCALE);
-				lifting(buffer, width * 2, height / 2, ALPHA, BETA, SCALE);
-				lifting(buffer, width * 4, height / 4, ALPHA, BETA, SCALE);
+				lifting(buffer, width * 1, height / 1, CDF53_ALPHA, CDF53_BETA, CDF53_SCALE);
+				lifting(buffer, width * 2, height / 2, CDF53_ALPHA, CDF53_BETA, CDF53_SCALE);
+				lifting(buffer, width * 4, height / 4, CDF53_ALPHA, CDF53_BETA, CDF53_SCALE);
 			}
 		}
 	}
@@ -529,7 +532,7 @@ int forward_cdf53(struct context *context)
 		if (component->int_buffer != NULL) {
 			size_t block_count = component->b_x * component->b_y;
 			for (size_t j = 0; j < block_count; j++) {
-				cdf_block_reorder(&component->flt_buffer[j], INDEX_MAP);
+				cdf_block_reorder(&component->flt_buffer[j], FORWARD_CDF_INDEX_MAP);
 			}
 		}
 	}
@@ -539,13 +542,6 @@ int forward_cdf53(struct context *context)
 
 int inverse_cdf97(struct context *context)
 {
-	static const float ALPHA = -1.5861343f;
-	static const float BETA  = -0.052980119f;
-	static const float GAMMA = 0.88291108f;
-	static const float DELTA = 0.44350685f;
-	static const float SCALE = 1.1496044f;
-	static const int INDEX_MAP[8] = {0, 4, 2, 5, 1, 6, 3, 7};
-
 	assert(context != NULL);
 
 	int err;
@@ -555,7 +551,7 @@ int inverse_cdf97(struct context *context)
 		if (component->int_buffer != NULL) {
 			size_t block_count = component->b_x * component->b_y;
 			for (size_t j = 0; j < block_count; j++) {
-				cdf_block_reorder(&component->flt_buffer[j], INDEX_MAP);
+				cdf_block_reorder(&component->flt_buffer[j], INVERSE_CDF_INDEX_MAP);
 			}
 		}
 	}
@@ -577,22 +573,22 @@ int inverse_cdf97(struct context *context)
 
 			for (size_t c = 0; c < width; c++) {
 				float *buffer = component->frame_buffer + c;
-				undo_lifting(buffer, width * 4, height / 4, GAMMA, DELTA, SCALE);
-				undo_lifting(buffer, width * 4, height / 4, ALPHA, BETA, 1.0f);
-				undo_lifting(buffer, width * 2, height / 2, GAMMA, DELTA, SCALE);
-				undo_lifting(buffer, width * 2, height / 2, ALPHA, BETA, 1.0f);
-				undo_lifting(buffer, width * 1, height / 1, GAMMA, DELTA, SCALE);
-				undo_lifting(buffer, width * 1, height / 1, ALPHA, BETA, 1.0f);
+				undo_lifting(buffer, width * 4, height / 4, CDF97_GAMMA, CDF97_DELTA, CDF97_SCALE);
+				undo_lifting(buffer, width * 4, height / 4, CDF97_ALPHA, CDF97_BETA, 1.0f);
+				undo_lifting(buffer, width * 2, height / 2, CDF97_GAMMA, CDF97_DELTA, CDF97_SCALE);
+				undo_lifting(buffer, width * 2, height / 2, CDF97_ALPHA, CDF97_BETA, 1.0f);
+				undo_lifting(buffer, width * 1, height / 1, CDF97_GAMMA, CDF97_DELTA, CDF97_SCALE);
+				undo_lifting(buffer, width * 1, height / 1, CDF97_ALPHA, CDF97_BETA, 1.0f);
 			}
 
 			for (size_t r = 0; r < height; r++) {
 				float *buffer = component->frame_buffer + (r*width);
-				undo_lifting(buffer, 4, width / 4, GAMMA, DELTA, SCALE);
-				undo_lifting(buffer, 4, width / 4, ALPHA, BETA, 1.0f);
-				undo_lifting(buffer, 2, width / 2, GAMMA, DELTA, SCALE);
-				undo_lifting(buffer, 2, width / 2, ALPHA, BETA, 1.0f);
-				undo_lifting(buffer, 1, width / 1, GAMMA, DELTA, SCALE);
-				undo_lifting(buffer, 1, width / 1, ALPHA, BETA, 1.0f);
+				undo_lifting(buffer, 4, width / 4, CDF97_GAMMA, CDF97_DELTA, CDF97_SCALE);
+				undo_lifting(buffer, 4, width / 4, CDF97_ALPHA, CDF97_BETA, 1.0f);
+				undo_lifting(buffer, 2, width / 2, CDF97_GAMMA, CDF97_DELTA, CDF97_SCALE);
+				undo_lifting(buffer, 2, width / 2, CDF97_ALPHA, CDF97_BETA, 1.0f);
+				undo_lifting(buffer, 1, width / 1, CDF97_GAMMA, CDF97_DELTA, CDF97_SCALE);
+				undo_lifting(buffer, 1, width / 1, CDF97_ALPHA, CDF97_BETA, 1.0f);
 			}
 
 			// level shift
@@ -608,13 +604,6 @@ int inverse_cdf97(struct context *context)
 
 int forward_cdf97(struct context *context)
 {
-	static const float ALPHA = -1.5861343f;
-	static const float BETA  = -0.052980119f;
-	static const float GAMMA = 0.88291108f;
-	static const float DELTA = 0.44350685f;
-	static const float SCALE = 1.1496044f;
-	static const int INDEX_MAP[8] = {0, 4, 2, 6, 1, 3, 5, 7};
-
 	assert(context != NULL);
 
 	/* precision */
@@ -637,22 +626,22 @@ int forward_cdf97(struct context *context)
 
 			for (size_t r = 0; r < height; r++) {
 				float *buffer = component->frame_buffer + (r*width);
-				lifting(buffer, 1, width / 1, ALPHA, BETA, 1.0f);
-				lifting(buffer, 1, width / 1, GAMMA, DELTA, SCALE);
-				lifting(buffer, 2, width / 2, ALPHA, BETA, 1.0f);
-				lifting(buffer, 2, width / 2, GAMMA, DELTA, SCALE);
-				lifting(buffer, 4, width / 4, ALPHA, BETA, 1.0f);
-				lifting(buffer, 4, width / 4, GAMMA, DELTA, SCALE);
+				lifting(buffer, 1, width / 1, CDF97_ALPHA, CDF97_BETA, 1.0f);
+				lifting(buffer, 1, width / 1, CDF97_GAMMA, CDF97_DELTA, CDF97_SCALE);
+				lifting(buffer, 2, width / 2, CDF97_ALPHA, CDF97_BETA, 1.0f);
+				lifting(buffer, 2, width / 2, CDF97_GAMMA, CDF97_DELTA, CDF97_SCALE);
+				lifting(buffer, 4, width / 4, CDF97_ALPHA, CDF97_BETA, 1.0f);
+				lifting(buffer, 4, width / 4, CDF97_GAMMA, CDF97_DELTA, CDF97_SCALE);
 			}
 
 			for (size_t c = 0; c < width; c++) {
 				float *buffer = component->frame_buffer + c;
-				lifting(buffer, width * 1, height / 1, ALPHA, BETA, 1.0f);
-				lifting(buffer, width * 1, height / 1, GAMMA, DELTA, SCALE);
-				lifting(buffer, width * 2, height / 2, ALPHA, BETA, 1.0f);
-				lifting(buffer, width * 2, height / 2, GAMMA, DELTA, SCALE);
-				lifting(buffer, width * 4, height / 4, ALPHA, BETA, 1.0f);
-				lifting(buffer, width * 4, height / 4, GAMMA, DELTA, SCALE);
+				lifting(buffer, width * 1, height / 1, CDF97_ALPHA, CDF97_BETA, 1.0f);
+				lifting(buffer, width * 1, height / 1, CDF97_GAMMA, CDF97_DELTA, CDF97_SCALE);
+				lifting(buffer, width * 2, height / 2, CDF97_ALPHA, CDF97_BETA, 1.0f);
+				lifting(buffer, width * 2, height / 2, CDF97_GAMMA, CDF97_DELTA, CDF97_SCALE);
+				lifting(buffer, width * 4, height / 4, CDF97_ALPHA, CDF97_BETA, 1.0f);
+				lifting(buffer, width * 4, height / 4, CDF97_GAMMA, CDF97_DELTA, CDF97_SCALE);
 			}
 		}
 	}
@@ -665,7 +654,546 @@ int forward_cdf97(struct context *context)
 		if (component->int_buffer != NULL) {
 			size_t block_count = component->b_x * component->b_y;
 			for (size_t j = 0; j < block_count; j++) {
-				cdf_block_reorder(&component->flt_buffer[j], INDEX_MAP);
+				cdf_block_reorder(&component->flt_buffer[j], FORWARD_CDF_INDEX_MAP);
+			}
+		}
+	}
+
+	return RET_SUCCESS;
+}
+
+static void lifting_rb_predict_hv(float *buffer, int step, size_t width, size_t height, float p)
+{
+	assert(width  % 2 == 0);
+	assert(height % 2 == 0);
+
+	size_t rowsize = width * step;
+
+	float *curr_row = buffer;
+	float *prev_row, *next_row;
+	prev_row = next_row = curr_row + rowsize * step;
+	for (size_t y = 0; y < height; y++) {
+		for (size_t x = (y + 1) % 2; x < width; x += 2) {
+			size_t prev_x = (x > 0) ? x-1 : x+1;
+			size_t next_x = (x+1 < width) ? x+1 : x-1;
+
+			float left = curr_row[prev_x * step];
+			float right = curr_row[next_x * step];
+			float up = prev_row[x * step];
+			float down = next_row[x * step];
+			curr_row[x * step] += p * (left + right + up + down);
+		}
+		prev_row = curr_row;
+		curr_row = next_row;
+		next_row = (y + 1 < height) ? next_row + rowsize * step : prev_row;
+	}
+}
+
+static void lifting_rb_predict_diag(float *buffer, int step, size_t width, size_t height, float p)
+{
+	assert(width  % 2 == 0);
+	assert(height % 2 == 0);
+
+	size_t rowsize = width * step;
+
+	float *prev_row = buffer;
+	float *curr_row = prev_row + rowsize * step;
+	float *next_row = curr_row + rowsize * step;
+	for (size_t y = 1; y < height; y += 2) {
+		for (size_t x = 1; x < width; x += 2) {
+			size_t prev_x = x-1;
+			size_t next_x = (x+1 < width) ? x+1 : x-1;
+
+			float tl = prev_row[prev_x * step];
+			float tr = prev_row[next_x * step];
+			float bl = next_row[prev_x * step];
+			float br = next_row[next_x * step];
+			curr_row[x * step] += p * (tl + tr + bl + br);
+		}
+		prev_row = next_row;
+		curr_row = prev_row + rowsize * step;
+		next_row = (y + 1 < height) ? curr_row + rowsize * step : prev_row;
+	}
+}
+
+static void lifting_rb_update_hv(float *buffer, int step, size_t width, size_t height, float p)
+{
+	assert(width  % 2 == 0);
+	assert(height % 2 == 0);
+
+	size_t rowsize = width * step;
+
+	float *curr_row = buffer;
+	float *prev_row, *next_row;
+	prev_row = next_row = curr_row + rowsize * step;
+	for (size_t y = 0; y < height; y++) {
+		for (size_t x = y % 2; x < width; x += 2) {
+			size_t prev_x = (x > 0) ? x-1 : x+1;
+			size_t next_x = (x+1 < width) ? x+1 : x-1;
+
+			float left = curr_row[prev_x * step];
+			float right = curr_row[next_x * step];
+			float up = prev_row[x * step];
+			float down = next_row[x * step];
+			curr_row[x * step] += p * (left + right + up + down);
+		}
+		prev_row = curr_row;
+		curr_row = next_row;
+		next_row = (y + 1 < height) ? next_row + rowsize * step : prev_row;
+	}
+}
+
+static void lifting_rb_update_diag(float *buffer, int step, size_t width, size_t height, float p)
+{
+	assert(width  % 2 == 0);
+	assert(height % 2 == 0);
+
+	size_t rowsize = width * step;
+
+	float *curr_row = buffer;
+	float *next_row = curr_row + rowsize * step;
+	float *prev_row = next_row;
+	for (size_t y = 0; y < height; y += 2) {
+		for (size_t x = 0; x < width; x += 2) {
+			size_t prev_x = (x > 0) ? x-1 : x+1;
+			// no need to check if we are at the rightmost column: for every
+			// "blue square" there is always a "yellow square" at the bottom
+			// right; this is verified by the assertions above
+			size_t next_x = x+1;
+
+			float tl = prev_row[prev_x * step];
+			float tr = prev_row[next_x * step];
+			float bl = next_row[prev_x * step];
+			float br = next_row[next_x * step];
+			curr_row[x * step] += p * (tl + tr + bl + br);
+		}
+		prev_row = next_row;
+		curr_row = prev_row + rowsize * step;
+		// again, no need to check if we are at the bottommost row: same idea as
+		// for the `next_x` variable above
+		next_row = curr_row + rowsize * step;
+	}
+}
+
+static void lifting_rb_scale_hv(float *buffer, int step, size_t width, size_t height, float p)
+{
+	assert(width  % 2 == 0);
+	assert(height % 2 == 0);
+
+	size_t rowsize = width * step;
+
+	for (size_t y = 0; y < height; y++) {
+		for (size_t x = 0; x < width; x++) {
+			if (x % 2 == y % 2) {
+				buffer[y * step * rowsize + x * step] *= p;
+			}
+			else {
+				buffer[y * step * rowsize + x * step] /= -p;
+			}
+		}
+	}
+}
+
+static void lifting_rb_scale_diag(float *buffer, int step, size_t width, size_t height, float p)
+{
+	assert(width  % 2 == 0);
+	assert(height % 2 == 0);
+
+	size_t rowsize = width * step;
+
+	for (size_t y = 0; y < height; y += 2) {
+		for (size_t x = 0; x < width; x += 2) {
+			buffer[y * step * rowsize + x * step] *= p;
+		}
+	}
+	for (size_t y = 1; y < height; y += 2) {
+		for (size_t x = 1; x < width; x += 2) {
+			buffer[y * step * rowsize + x * step] /= -p;
+		}
+	}
+}
+
+static void lifting_rb_cdf53(float *buffer, int step, size_t width, size_t height, float p1, float p2, float scale)
+{
+	lifting_rb_predict_hv(buffer, step, width, height, p1);
+	lifting_rb_update_hv(buffer, step, width, height, p2);
+	lifting_rb_scale_hv(buffer, step, width, height, scale);
+	lifting_rb_predict_diag(buffer, step, width, height, p1);
+	lifting_rb_update_diag(buffer, step, width, height, p2);
+	lifting_rb_scale_diag(buffer, step, width, height, scale);
+}
+
+static void lifting_rb_cdf97(float *buffer, int step, size_t width, size_t height, float p1, float p2, float p3, float p4, float scale)
+{
+	lifting_rb_predict_hv(buffer, step, width, height, p1);
+	lifting_rb_update_hv(buffer, step, width, height, p2);
+	lifting_rb_predict_hv(buffer, step, width, height, p3);
+	lifting_rb_update_hv(buffer, step, width, height, p4);
+	lifting_rb_scale_hv(buffer, step, width, height, scale);
+	lifting_rb_predict_diag(buffer, step, width, height, p1);
+	lifting_rb_update_diag(buffer, step, width, height, p2);
+	lifting_rb_predict_diag(buffer, step, width, height, p3);
+	lifting_rb_update_diag(buffer, step, width, height, p4);
+	lifting_rb_scale_diag(buffer, step, width, height, scale);
+}
+
+static void undo_lifting_rb_predict_hv(float *buffer, int step, size_t width, size_t height, float p)
+{
+	assert(width  % 2 == 0);
+	assert(height % 2 == 0);
+
+	size_t rowsize = width * step;
+
+	float *curr_row = buffer;
+	float *prev_row, *next_row;
+	prev_row = next_row = curr_row + rowsize * step;
+	for (size_t y = 0; y < height; y++) {
+		for (size_t x = (y + 1) % 2; x < width; x += 2) {
+			size_t prev_x = (x > 0) ? x-1 : x+1;
+			size_t next_x = (x+1 < width) ? x+1 : x-1;
+
+			float left = curr_row[prev_x * step];
+			float right = curr_row[next_x * step];
+			float up = prev_row[x * step];
+			float down = next_row[x * step];
+			curr_row[x * step] -= p * (left + right + up + down);
+		}
+		prev_row = curr_row;
+		curr_row = next_row;
+		next_row = (y + 1 < height) ? next_row + rowsize * step : prev_row;
+	}
+}
+
+static void undo_lifting_rb_predict_diag(float *buffer, int step, size_t width, size_t height, float p)
+{
+	assert(width  % 2 == 0);
+	assert(height % 2 == 0);
+
+	size_t rowsize = width * step;
+
+	float *prev_row = buffer;
+	float *curr_row = prev_row + rowsize * step;
+	float *next_row = curr_row + rowsize * step;
+	for (size_t y = 1; y < height; y += 2) {
+		for (size_t x = 1; x < width; x += 2) {
+			size_t prev_x = x-1;
+			size_t next_x = (x+1 < width) ? x+1 : x-1;
+
+			float tl = prev_row[prev_x * step];
+			float tr = prev_row[next_x * step];
+			float bl = next_row[prev_x * step];
+			float br = next_row[next_x * step];
+			curr_row[x * step] -= p * (tl + tr + bl + br);
+		}
+		prev_row = next_row;
+		curr_row = prev_row + rowsize * step;
+		next_row = (y + 1 < height) ? curr_row + rowsize * step : prev_row;
+	}
+}
+
+static void undo_lifting_rb_update_hv(float *buffer, int step, size_t width, size_t height, float p)
+{
+	assert(width  % 2 == 0);
+	assert(height % 2 == 0);
+
+	size_t rowsize = width * step;
+
+	float *curr_row = buffer;
+	float *prev_row, *next_row;
+	prev_row = next_row = curr_row + rowsize * step;
+	for (size_t y = 0; y < height; y++) {
+		for (size_t x = y % 2; x < width; x += 2) {
+			size_t prev_x = (x > 0) ? x-1 : x+1;
+			size_t next_x = (x+1 < width) ? x+1 : x-1;
+
+			float left = curr_row[prev_x * step];
+			float right = curr_row[next_x * step];
+			float up = prev_row[x * step];
+			float down = next_row[x * step];
+			curr_row[x * step] -= p * (left + right + up + down);
+		}
+		prev_row = curr_row;
+		curr_row = next_row;
+		next_row = (y + 1 < height) ? next_row + rowsize * step : prev_row;
+	}
+}
+
+static void undo_lifting_rb_update_diag(float *buffer, int step, size_t width, size_t height, float p)
+{
+	assert(width  % 2 == 0);
+	assert(height % 2 == 0);
+
+	size_t rowsize = width * step;
+
+	float *curr_row = buffer;
+	float *next_row = curr_row + rowsize * step;
+	float *prev_row = next_row;
+	for (size_t y = 0; y < height; y += 2) {
+		for (size_t x = 0; x < width; x += 2) {
+			size_t prev_x = (x > 0) ? x-1 : x+1;
+			// no need to check if we are at the rightmost column: for every
+			// "blue square" there is always a "yellow square" at the bottom
+			// right; this is verified by the assertions above
+			size_t next_x = x+1;
+
+			float tl = prev_row[prev_x * step];
+			float tr = prev_row[next_x * step];
+			float bl = next_row[prev_x * step];
+			float br = next_row[next_x * step];
+			curr_row[x * step] -= p * (tl + tr + bl + br);
+		}
+		prev_row = next_row;
+		curr_row = prev_row + rowsize * step;
+		// again, no need to check if we are at the bottommost row: same idea as
+		// for the `next_x` variable above
+		next_row = curr_row + rowsize * step;
+	}
+}
+
+static void undo_lifting_rb_scale_hv(float *buffer, int step, size_t width, size_t height, float p)
+{
+	assert(width  % 2 == 0);
+	assert(height % 2 == 0);
+
+	size_t rowsize = width * step;
+
+	for (size_t y = 0; y < height; y++) {
+		for (size_t x = 0; x < width; x++) {
+			if (x % 2 == y % 2) {
+				buffer[y * step * rowsize + x * step] /= p;
+			}
+			else {
+				buffer[y * step * rowsize + x * step] *= -p;
+			}
+		}
+	}
+}
+
+static void undo_lifting_rb_scale_diag(float *buffer, int step, size_t width, size_t height, float p)
+{
+	assert(width  % 2 == 0);
+	assert(height % 2 == 0);
+
+	size_t rowsize = width * step;
+
+	for (size_t y = 0; y < height; y += 2) {
+		for (size_t x = 0; x < width; x += 2) {
+			buffer[y * step * rowsize + x * step] /= p;
+		}
+	}
+	for (size_t y = 1; y < height; y += 2) {
+		for (size_t x = 1; x < width; x += 2) {
+			buffer[y * step * rowsize + x * step] *= -p;
+		}
+	}
+}
+
+static void undo_lifting_rb_cdf53(float *buffer, int step, size_t width, size_t height, float p1, float p2, float scale)
+{
+	undo_lifting_rb_scale_diag(buffer, step, width, height, scale);
+	undo_lifting_rb_update_diag(buffer, step, width, height, p2);
+	undo_lifting_rb_predict_diag(buffer, step, width, height, p1);
+	undo_lifting_rb_scale_hv(buffer, step, width, height, scale);
+	undo_lifting_rb_update_hv(buffer, step, width, height, p2);
+	undo_lifting_rb_predict_hv(buffer, step, width, height, p1);
+}
+
+static void undo_lifting_rb_cdf97(float *buffer, int step, size_t width, size_t height, float p1, float p2, float p3, float p4, float scale)
+{
+	undo_lifting_rb_scale_diag(buffer, step, width, height, scale);
+	undo_lifting_rb_update_diag(buffer, step, width, height, p4);
+	undo_lifting_rb_predict_diag(buffer, step, width, height, p3);
+	undo_lifting_rb_update_diag(buffer, step, width, height, p2);
+	undo_lifting_rb_predict_diag(buffer, step, width, height, p1);
+	undo_lifting_rb_scale_hv(buffer, step, width, height, scale);
+	undo_lifting_rb_update_hv(buffer, step, width, height, p4);
+	undo_lifting_rb_predict_hv(buffer, step, width, height, p3);
+	undo_lifting_rb_update_hv(buffer, step, width, height, p2);
+	undo_lifting_rb_predict_hv(buffer, step, width, height, p1);
+}
+
+static const float CDF53RB_ALPHA = -0.25f;
+static const float CDF53RB_BETA  = 0.125f;
+static const float CDF53RB_SCALE = M_SQRT2;
+static const float CDF97RB_ALPHA = -1.5861343f / 2.f;
+static const float CDF97RB_BETA  = -0.052980119f / 2.f;
+static const float CDF97RB_GAMMA = 0.88291108f / 2.f;
+static const float CDF97RB_DELTA = 0.44350685f / 2.f;
+static const float CDF97RB_SCALE = 1.1496044f;
+
+int inverse_cdf53rb(struct context *context)
+{
+	assert(context != NULL);
+
+	int err;
+
+	for (int i = 0; i < 256; ++i) {
+		struct component *component = &context->component[i];
+		if (component->int_buffer != NULL) {
+			size_t block_count = component->b_x * component->b_y;
+			for (size_t j = 0; j < block_count; j++) {
+				cdf_block_reorder(&component->flt_buffer[j], INVERSE_CDF_INDEX_MAP);
+			}
+		}
+	}
+
+	err = conv_blocks_to_frame(context);
+	RETURN_IF(err);
+
+	/* precision */
+	uint8_t P = context->P;
+	int shift = 1 << (P - 1);
+
+	for (int i = 0; i < 256; ++i) {
+		struct component *component = &context->component[i];
+		if (component->int_buffer != NULL) {
+			printf("Inverse transform on component %i...\n", i);
+
+			size_t width = component->b_x * 8;
+			size_t height = component->b_y * 8;
+
+			undo_lifting_rb_cdf53(component->frame_buffer, 4, width / 4, height / 4, CDF53RB_ALPHA, CDF53RB_BETA, CDF53RB_SCALE);
+			undo_lifting_rb_cdf53(component->frame_buffer, 2, width / 2, height / 2, CDF53RB_ALPHA, CDF53RB_BETA, CDF53RB_SCALE);
+			undo_lifting_rb_cdf53(component->frame_buffer, 1, width / 1, height / 1, CDF53RB_ALPHA, CDF53RB_BETA, CDF53RB_SCALE);
+
+			// level shift
+			size_t img_size = width * height;
+			for (size_t j = 0; j < img_size; j++) {
+				component->frame_buffer[j] += shift;
+			}
+		}
+	}
+
+	return RET_SUCCESS;
+}
+
+int forward_cdf53rb(struct context *context)
+{
+	assert(context != NULL);
+
+	/* precision */
+	uint8_t P = context->P;
+	int shift = 1 << (P - 1);
+
+	for (int i = 0; i < 256; ++i) {
+		struct component *component = &context->component[i];
+		if (component->int_buffer != NULL) {
+			printf("Forward transform on component %i...\n", i);
+
+			size_t width = component->b_x * 8;
+			size_t height = component->b_y * 8;
+
+			// level shift
+			size_t img_size = width * height;
+			for (size_t j = 0; j < img_size; j++) {
+				component->frame_buffer[j] -= shift;
+			}
+
+			lifting_rb_cdf53(component->frame_buffer, 1, width / 1, height / 1, CDF53RB_ALPHA, CDF53RB_BETA, CDF53RB_SCALE);
+			lifting_rb_cdf53(component->frame_buffer, 2, width / 2, height / 2, CDF53RB_ALPHA, CDF53RB_BETA, CDF53RB_SCALE);
+			lifting_rb_cdf53(component->frame_buffer, 4, width / 4, height / 4, CDF53RB_ALPHA, CDF53RB_BETA, CDF53RB_SCALE);
+		}
+	}
+
+	int err = conv_frame_to_blocks(context);
+	RETURN_IF(err);
+
+	for (int i = 0; i < 256; ++i) {
+		struct component *component = &context->component[i];
+		if (component->int_buffer != NULL) {
+			size_t block_count = component->b_x * component->b_y;
+			for (size_t j = 0; j < block_count; j++) {
+				cdf_block_reorder(&component->flt_buffer[j], FORWARD_CDF_INDEX_MAP);
+			}
+		}
+	}
+
+	return RET_SUCCESS;
+}
+
+int inverse_cdf97rb(struct context *context)
+{
+	assert(context != NULL);
+
+	int err;
+
+	for (int i = 0; i < 256; ++i) {
+		struct component *component = &context->component[i];
+		if (component->int_buffer != NULL) {
+			size_t block_count = component->b_x * component->b_y;
+			for (size_t j = 0; j < block_count; j++) {
+				cdf_block_reorder(&component->flt_buffer[j], INVERSE_CDF_INDEX_MAP);
+			}
+		}
+	}
+
+	err = conv_blocks_to_frame(context);
+	RETURN_IF(err);
+
+	/* precision */
+	uint8_t P = context->P;
+	int shift = 1 << (P - 1);
+
+	for (int i = 0; i < 256; ++i) {
+		struct component *component = &context->component[i];
+		if (component->int_buffer != NULL) {
+			printf("Inverse transform on component %i...\n", i);
+
+			size_t width = component->b_x * 8;
+			size_t height = component->b_y * 8;
+
+			undo_lifting_rb_cdf97(component->frame_buffer, 4, width / 4, height / 4, CDF97RB_ALPHA, CDF97RB_BETA, CDF97RB_GAMMA, CDF97RB_DELTA, CDF97RB_SCALE);
+			undo_lifting_rb_cdf97(component->frame_buffer, 2, width / 2, height / 2, CDF97RB_ALPHA, CDF97RB_BETA, CDF97RB_GAMMA, CDF97RB_DELTA, CDF97RB_SCALE);
+			undo_lifting_rb_cdf97(component->frame_buffer, 1, width / 1, height / 1, CDF97RB_ALPHA, CDF97RB_BETA, CDF97RB_GAMMA, CDF97RB_DELTA, CDF97RB_SCALE);
+
+			// level shift
+			size_t img_size = width * height;
+			for (size_t j = 0; j < img_size; j++) {
+				component->frame_buffer[j] += shift;
+			}
+		}
+	}
+
+	return RET_SUCCESS;
+}
+
+int forward_cdf97rb(struct context *context)
+{
+	assert(context != NULL);
+
+	/* precision */
+	uint8_t P = context->P;
+	int shift = 1 << (P - 1);
+
+	for (int i = 0; i < 256; ++i) {
+		struct component *component = &context->component[i];
+		if (component->int_buffer != NULL) {
+			printf("Forward transform on component %i...\n", i);
+
+			size_t width = component->b_x * 8;
+			size_t height = component->b_y * 8;
+
+			// level shift
+			size_t img_size = width * height;
+			for (size_t j = 0; j < img_size; j++) {
+				component->frame_buffer[j] -= shift;
+			}
+
+			lifting_rb_cdf97(component->frame_buffer, 1, width / 1, height / 1, CDF97RB_ALPHA, CDF97RB_BETA, CDF97RB_GAMMA, CDF97RB_DELTA, CDF97RB_SCALE);
+			lifting_rb_cdf97(component->frame_buffer, 2, width / 2, height / 2, CDF97RB_ALPHA, CDF97RB_BETA, CDF97RB_GAMMA, CDF97RB_DELTA, CDF97RB_SCALE);
+			lifting_rb_cdf97(component->frame_buffer, 4, width / 4, height / 4, CDF97RB_ALPHA, CDF97RB_BETA, CDF97RB_GAMMA, CDF97RB_DELTA, CDF97RB_SCALE);
+		}
+	}
+
+	int err = conv_frame_to_blocks(context);
+	RETURN_IF(err);
+
+	for (int i = 0; i < 256; ++i) {
+		struct component *component = &context->component[i];
+		if (component->int_buffer != NULL) {
+			size_t block_count = component->b_x * component->b_y;
+			for (size_t j = 0; j < block_count; j++) {
+				cdf_block_reorder(&component->flt_buffer[j], FORWARD_CDF_INDEX_MAP);
 			}
 		}
 	}
