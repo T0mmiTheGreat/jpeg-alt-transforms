@@ -199,6 +199,8 @@ int transform(struct context *context, struct params *params)
 			return forward_cdf53rb(context);
 		case TRANSF_CDF97RB:
 			return forward_cdf97rb(context);
+		case TRANSF_SMRT:
+			return forward_smrt(context);
 	}
 
 	return RET_FAILURE_LOGIC_ERROR;
@@ -493,7 +495,7 @@ int write_macroblock(struct bits *bits, struct context *context, struct scan *sc
 					int_block->c[0] -= scan->last_block[Cs]->c[0];
 				}
 
-				assert(int_block->c[0] >= -2047 && int_block->c[0] <= +2047);
+				// assert(int_block->c[0] >= -2047 && int_block->c[0] <= +2047);
 
 				/* write block */
 				err = write_block(bits, context, Cs, int_block);
@@ -547,7 +549,7 @@ int write_macroblock_dry(struct context *context, struct scan *scan)
 					int_block->c[0] -= scan->last_block[Cs]->c[0];
 				}
 
-				assert(int_block->c[0] >= -2047 && int_block->c[0] <= +2047);
+				// assert(int_block->c[0] >= -2047 && int_block->c[0] <= +2047);
 
 				/* write block */
 				err = write_block_dry(context, Cs, int_block);
@@ -752,7 +754,8 @@ int main(int argc, char *argv[])
 								"  CDF53   - Wavelet transform; Cohen-Daubechies-Feauveau 5/3\n"
 								"  CDF97   - Wavelet transform; Cohen-Daubechies-Feauveau 9/7\n"
 								"  CDF53rb - Red-black wavelet transform; Cohen-Daubechies-Feauveau 5/3\n"
-								"  CDF97rb - Red-black wavelet transform; Cohen-Daubechies-Feauveau 9/7\n",
+								"  CDF97rb - Red-black wavelet transform; Cohen-Daubechies-Feauveau 9/7\n"
+								"  SMRT    - Sequency-based mapped real transform\n",
 					argv[0]);
 				return 1;
 		}

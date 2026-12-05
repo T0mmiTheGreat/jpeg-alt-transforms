@@ -1201,6 +1201,232 @@ int forward_cdf97rb(struct context *context)
 	return RET_SUCCESS;
 }
 
+static float get_smrt_matrix_coefficient(int p, int k1, int k2, float *xs)
+{
+	float res = 0.f;
+	for (int n1 = 0; n1 < 8; n1++) {
+		for (int n2 = 0; n2 < 8; n2++) {
+			int z = (n1*k1 + n2*k2) % 8;
+			if (z == p) {
+				res += xs[n1*8+n2];
+			}
+			else if (z == p+4) {
+				res -= xs[n1*8+n2];
+			}
+		}
+	}
+	return res;
+}
+
+static void inv_smrt_transform(struct flt_block *flt_block)
+{
+	float *m = flt_block->c;
+
+	float xq0[8][8] = {
+		{ m[0*8+0],  m[0*8+1],  m[0*8+5],  m[0*8+1],  m[0*8+7],  m[0*8+1],  m[0*8+5],  m[0*8+1]},
+		{ m[1*8+0],  m[1*8+1],  m[4*8+3],  m[1*8+5],  m[1*8+7],  m[1*8+6],  m[4*8+4],  m[2*8+4]},
+		{ m[5*8+0],  m[3*8+3],  m[5*8+5],  m[3*8+4],  m[5*8+7],  m[3*8+3],  m[5*8+6],  m[3*8+4]},
+		{ m[1*8+0],  m[1*8+5],  m[4*8+4],  m[1*8+1],  m[1*8+7],  m[2*8+4],  m[4*8+3],  m[1*8+6]},
+		{ m[7*8+0],  m[7*8+1],  m[7*8+5],  m[7*8+1],  m[7*8+7],  m[7*8+1],  m[7*8+5],  m[7*8+1]},
+		{ m[1*8+0],  m[1*8+6],  m[4*8+3],  m[2*8+4],  m[1*8+7],  m[1*8+1],  m[4*8+4],  m[1*8+5]},
+		{ m[5*8+0],  m[3*8+4],  m[5*8+6],  m[3*8+3],  m[5*8+7],  m[3*8+4],  m[5*8+5],  m[3*8+3]},
+		{ m[1*8+0],  m[2*8+4],  m[4*8+4],  m[1*8+6],  m[1*8+7],  m[1*8+5],  m[4*8+3],  m[1*8+1]}
+	};
+
+	float xq1[8][8] = {
+		{ 0.f,       m[0*8+2],  0.f,       m[0*8+4],  0.f,      -m[0*8+2],  0.f,      -m[0*8+4]},
+		{ m[2*8+0],  m[2*8+1],  m[2*8+5],  m[3*8+4],  m[2*8+7], -m[2*8+4],  m[4*8+6], -m[1*8+4]},
+		{ 0.f,       m[5*8+2],  0.f,       m[6*8+4],  0.f,      -m[5*8+2],  0.f,      -m[6*8+4]},
+		{ m[4*8+0],  m[2*8+4],  m[2*8+6],  m[4*8+1],  m[4*8+7], -m[1*8+5],  m[4*8+5], -m[4*8+2]},
+		{ 0.f,       m[7*8+2],  0.f,       m[7*8+4],  0.f,      -m[7*8+2],  0.f,      -m[7*8+4]},
+		{-m[2*8+0],  m[2*8+4], -m[2*8+5],  m[1*8+4], -m[2*8+7], -m[2*8+1], -m[4*8+6], -m[3*8+4]},
+		{ 0.f,       m[6*8+2],  0.f,       m[5*8+4],  0.f,      -m[6*8+2],  0.f,      -m[5*8+4]},
+		{-m[4*8+0],  m[1*8+5], -m[2*8+6],  m[4*8+2], -m[4*8+7], -m[2*8+4], -m[4*8+5], -m[4*8+1]}
+	};
+
+	float xq2[8][8] = {
+		{ 0.f,       m[0*8+3],  m[0*8+6], -m[0*8+3],  0.f,       m[0*8+3], -m[0*8+6], -m[0*8+3]},
+		{ m[3*8+0],  m[3*8+1],  m[3*8+5], -m[3*8+3],  m[3*8+7],  m[3*8+2], -m[3*8+6], -m[1*8+6]},
+		{ m[6*8+0],  m[5*8+3],  m[6*8+5], -m[6*8+3],  m[6*8+7],  m[5*8+3], -m[6*8+6], -m[6*8+3]},
+		{-m[3*8+0],  m[3*8+3],  m[3*8+6], -m[3*8+1], -m[3*8+7],  m[1*8+6], -m[3*8+5], -m[3*8+2]},
+		{ 0.f,       m[7*8+3],  m[7*8+6], -m[7*8+3],  0.f,       m[7*8+3], -m[7*8+6], -m[7*8+3]},
+		{ m[3*8+0],  m[3*8+2],  m[3*8+5], -m[1*8+6],  m[3*8+7],  m[3*8+1], -m[3*8+6], -m[3*8+3]},
+		{-m[6*8+0],  m[6*8+3],  m[6*8+6], -m[5*8+3], -m[6*8+7],  m[6*8+3], -m[6*8+5], -m[5*8+3]},
+		{-m[3*8+0],  m[1*8+6],  m[3*8+6], -m[3*8+2], -m[3*8+7],  m[3*8+3], -m[3*8+5], -m[3*8+1]}
+	};
+
+	float xq3[8][8] = {
+		{ 0.f,       m[0*8+4],  0.f,       m[0*8+2],  0.f,      -m[0*8+4],  0.f,      -m[0*8+2]},
+		{ m[4*8+0],  m[4*8+1],  m[4*8+5],  m[2*8+4],  m[4*8+7], -m[4*8+2],  m[2*8+6], -m[1*8+5]},
+		{ 0.f,       m[5*8+4],  0.f,       m[6*8+2],  0.f,      -m[5*8+4],  0.f,      -m[6*8+2]},
+		{ m[2*8+0],  m[3*8+4],  m[4*8+6],  m[2*8+1],  m[2*8+7], -m[1*8+4],  m[2*8+5], -m[2*8+4]},
+		{ 0.f,       m[7*8+4],  0.f,       m[7*8+2],  0.f,      -m[7*8+4],  0.f,      -m[7*8+2]},
+		{-m[4*8+0],  m[4*8+2], -m[4*8+5],  m[1*8+5], -m[4*8+7], -m[4*8+1], -m[2*8+6], -m[2*8+4]},
+		{ 0.f,       m[6*8+4],  0.f,       m[5*8+2],  0.f,      -m[6*8+4],  0.f,      -m[5*8+2]},
+		{-m[2*8+0],  m[1*8+4], -m[4*8+6],  m[2*8+4], -m[2*8+7], -m[3*8+4], -m[2*8+5], -m[2*8+1]}
+	};
+
+	for (int n1 = 0; n1 < 8; n1++) {
+		for (int n2 = 0; n2 < 8; n2++) {
+			float sum = 0.f;
+			for (int k1 = 0; k1 < 8; k1++) {
+				for (int k2 = 0; k2 < 8; k2++) {
+					int z = (n1*k1+n2*k2) % 8;
+					switch (z) {
+						case 0:
+							sum += xq0[k1][k2];
+							break;
+						case 1:
+							sum += xq1[k1][k2];
+							break;
+						case 2:
+							sum += xq2[k1][k2];
+							break;
+						case 3:
+							sum += xq3[k1][k2];
+							break;
+						case 4:
+							sum -= xq0[k1][k2];
+							break;
+						case 5:
+							sum -= xq1[k1][k2];
+							break;
+						case 6:
+							sum -= xq2[k1][k2];
+							break;
+						case 7:
+							sum -= xq3[k1][k2];
+							break;
+					}
+				}
+			}
+
+			sum /= 64.f;
+			flt_block->c[n1*8+n2] = sum;
+		}
+	}
+
+}
+
+static void fwd_smrt_transform(struct flt_block *flt_block)
+{
+	static const int matrix_map[64] = {
+		0, 0, 1, 2, 3, 0, 2, 0,
+		0, 0, 1, 2, 3, 0, 0, 0,
+		1, 1, 0, 1, 1, 1, 1, 1,
+		2, 2, 2, 0, 0, 2, 2, 2,
+		3, 3, 3, 0, 0, 3, 3, 3,
+		0, 2, 1, 2, 3, 0, 0, 0,
+		2, 3, 1, 2, 3, 2, 2, 2,
+		0, 0, 1, 2, 3, 0, 2, 0
+	};
+
+	static const int k1_map[64] = {
+		0, 0, 0, 0, 0, 0, 0, 0,
+		1, 1, 7, 7, 7, 3, 5, 1,
+		1, 1, 7, 3, 5, 1, 3, 1,
+		1, 1, 5, 2, 6, 1, 3, 1,
+		1, 1, 5, 1, 3, 1, 3, 1,
+		2, 3, 2, 2, 2, 2, 6, 2,
+		2, 3, 6, 6, 6, 2, 6, 2,
+		4, 4, 4, 4, 4, 4, 4, 4,
+	};
+
+	static const int k2_map[64] = {
+		0, 1, 1, 1, 1, 2, 2, 4,
+		0, 1, 1, 1, 1, 1, 1, 4,
+		0, 1, 1, 1, 1, 2, 2, 4,
+		0, 1, 1, 1, 1, 2, 2, 4,
+		0, 1, 1, 2, 2, 2, 2, 4,
+		0, 1, 1, 1, 1, 2, 2, 4,
+		0, 1, 1, 1, 1, 2, 2, 4,
+		0, 1, 1, 1, 1, 2, 2, 4,
+	};
+
+	float tmp[64];
+	for (int k1 = 0; k1 < 8; k1++) {
+		for (int k2 = 0; k2 < 8; k2++) {
+			int index = k1*8+k2;
+			int p_m = matrix_map[index];
+			int k1_m = k1_map[index];
+			int k2_m = k2_map[index];
+			tmp[index] = get_smrt_matrix_coefficient(p_m, k1_m, k2_m, flt_block->c);
+		}
+	}
+
+	for (int i = 0; i < 64; i++) {
+		flt_block->c[i] = tmp[i];
+	}
+}
+
+int inverse_smrt(struct context *context)
+{
+	assert(context != NULL);
+
+	int err;
+
+	/* precision */
+	uint8_t P = context->P;
+	int shift = 1 << (P - 1);
+
+	for (int i = 0; i < 256; ++i) {
+		if (context->component[i].int_buffer != NULL) {
+			printf("Inverse transform on component %i...\n", i);
+
+			size_t blocks = context->component[i].b_x * context->component[i].b_y;
+
+			for (size_t b = 0; b < blocks; ++b) {
+				struct flt_block *flt_block = &context->component[i].flt_buffer[b];
+
+				inv_smrt_transform(flt_block);
+
+				// level shift
+				for (int j = 0; j < 64; ++j) {
+					flt_block->c[j] += shift;
+				}
+			}
+		}
+	}
+
+	err = conv_blocks_to_frame(context);
+	RETURN_IF(err);
+
+	return RET_SUCCESS;
+}
+
+int forward_smrt(struct context *context)
+{
+	assert(context != NULL);
+
+	int err = conv_frame_to_blocks(context);
+	RETURN_IF(err);
+
+	/* precision */
+	uint8_t P = context->P;
+	int shift = 1 << (P - 1);
+
+	for (int i = 0; i < 256; ++i) {
+		if (context->component[i].int_buffer != NULL) {
+			printf("Forward transform on component %i...\n", i);
+
+			size_t blocks = context->component[i].b_x * context->component[i].b_y;
+
+			for (size_t b = 0; b < blocks; ++b) {
+				struct flt_block *flt_block = &context->component[i].flt_buffer[b];
+
+				// level shift
+				for (int j = 0; j < 64; ++j) {
+					flt_block->c[j] -= shift;
+				}
+
+				fwd_smrt_transform(flt_block);
+			}
+		}
+	}
+
+	return RET_SUCCESS;
+}
+
 /* convert floating-point blocks to frame buffers (for each component) */
 int conv_blocks_to_frame(struct context *context)
 {

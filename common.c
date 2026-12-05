@@ -41,6 +41,10 @@ int parse_transform_type(const char *s, enum transform_type *transform_type)
 		*transform_type = TRANSF_CDF97RB;
 		return 1;
 	}
+	else if (strcasecmp(s, "smrt") == 0) {
+		*transform_type = TRANSF_SMRT;
+		return 1;
+	}
 	else {
 		return 0;
 	}

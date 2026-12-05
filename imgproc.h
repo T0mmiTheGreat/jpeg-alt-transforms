@@ -43,6 +43,10 @@ int inverse_cdf97rb(struct context *context);
 
 int forward_cdf97rb(struct context *context);
 
+int inverse_smrt(struct context *context);
+
+int forward_smrt(struct context *context);
+
 int conv_blocks_to_frame(struct context *context);
 
 int conv_frame_to_blocks(struct context *context);
