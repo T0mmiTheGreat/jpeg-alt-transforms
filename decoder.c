@@ -438,6 +438,8 @@ int inverse_transform(struct context *context)
 	switch (g_transform_type) {
 		case TRANSF_DCT:
 			return inverse_dct(context);
+		case TRANSF_LDCT:
+			return inverse_ldct(context);
 		case TRANSF_DCHT:
 			return inverse_dcht(context);
 		case TRANSF_WHT:
@@ -741,6 +743,7 @@ int main(int argc, char *argv[])
 				fprintf(stderr, "Usage: %s [-t transform] input.jpg output.{ppm|pgm}\n"
 								"\"transform\" can be one of the following:\n"
 								"  DCT     - Discrete cosine transform (default)\n"
+								"  LDCT    - Local DCT\n"
 								"  DChT    - Discrete Chebyshev transform\n"
 								"  WHT     - Walsh-Hadamard transform\n"
 								"  DHT     - Discrete Hartley transform\n"

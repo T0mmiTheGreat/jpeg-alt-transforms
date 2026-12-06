@@ -160,6 +160,25 @@ void init_lut_dht(int inverse)
 	}
 }
 
+static const float g_bell_lut[8] = {
+	0.0000001279586f, 0.0007483904532f, 0.0333809600732f, 0.2718346173014f,
+	0.7281653826986f, 0.9666190399268f, 0.9992516095468f, 0.9999998720414f
+};
+
+// static void init_bell_lut(void)
+// {
+// 	for (int i = 0; i < 8; i++) {
+// 		float x = ((float)i - 3.5f) / 4.f;
+// 		g_bell_lut[i] = (1.f + sinf(M_PI_2 * sinf(M_PI_2 * sinf(M_PI_2 * x))));
+// 	}
+// }
+
+static inline float bell(int i)
+{
+	assert(-4 <= i && i <= 3);
+	return g_bell_lut[i+4];
+}
+
 void inv_lut_transform1(const float in[8], float out[8], size_t stride)
 {
 	for (int x = 0; x < 8; ++x) {
@@ -251,9 +270,6 @@ int forward_lut_transform(struct context *context)
 {
 	assert(context != NULL);
 
-	int err = conv_frame_to_blocks(context);
-	RETURN_IF(err);
-
 	/* precision */
 	uint8_t P = context->P;
 	int shift = 1 << (P - 1);
@@ -283,11 +299,171 @@ int forward_lut_transform(struct context *context)
 int inverse_dct(struct context *context)
 {
 	init_lut_dct();
-	return inverse_lut_transform(context);
+	int err = inverse_lut_transform(context);
+	RETURN_IF(err);
+
+	return conv_frame_to_blocks(context);
 }
 
 int forward_dct(struct context *context)
 {
+	int err = conv_frame_to_blocks(context);
+	RETURN_IF(err);
+
+	init_lut_dct();
+	return forward_lut_transform(context);
+}
+
+static void ldct_unfold_blocks(struct flt_block *prev, struct flt_block *curr, int stride_x, int stride_y)
+{
+	float tmp_prev[32];
+	float tmp_curr[32];
+
+	for (int y = 0; y < 8; y++) {
+		for (int x = 0; x < 4; x++) {
+			float bpi = bell(x-4);
+			float bmi = bell(3-x);
+			float fpi = prev->c[y*stride_y + (4+x)*stride_x];
+			float fmi = curr->c[y*stride_y + (3-x)*stride_x];
+			tmp_prev[y*4+x] = bpi*fmi + bmi*fpi;
+		}
+	}
+
+	for (int y = 0; y < 8; y++) {
+		for (int x = 0; x < 4; x++) {
+			float bpi = bell(x);
+			float bmi = bell(-1-x);
+			float fpi = curr->c[y*stride_y + x*stride_x];
+			float fmi = prev->c[y*stride_y + (7-x)*stride_x];
+			tmp_curr[y*4+x] = bpi*fpi + bmi*fmi;
+		}
+	}
+
+	// copy
+
+	for (int y = 0; y < 8; y++) {
+		for (int x = 0; x < 4; x++) {
+			prev->c[y*stride_y + (x+4)*stride_x] = tmp_prev[y*4+x];
+		}
+	}
+
+	for (int y = 0; y < 8; y++) {
+		for (int x = 0; x < 4; x++) {
+			curr->c[y*stride_y + x*stride_x] = tmp_curr[y*4+x];
+		}
+	}
+}
+
+static void ldct_fold_blocks(struct flt_block *prev, struct flt_block *curr, int stride_x, int stride_y)
+{
+	float tmp_prev[32];
+	float tmp_curr[32];
+
+	// f-(i)
+	for (int y = 0; y < 8; y++) {
+		for (int x = 0; x < 4; x++) {
+			float bpi = bell(x-4);
+			float bmi = bell(3-x);
+			float fpi = prev->c[y*stride_y + (4+x)*stride_x];
+			float fmi = curr->c[y*stride_y + (3-x)*stride_x];
+			tmp_prev[y*4+x] = (bpi*fmi - bmi*fpi) / (bpi - bmi);
+		}
+	}
+
+	// f+(i)
+	for (int y = 0; y < 8; y++) {
+		for (int x = 0; x < 4; x++) {
+			float bpi = bell(x);
+			float bmi = bell(-1-x);
+			float fpi = curr->c[y*stride_y + x*stride_x];
+			float fmi = prev->c[y*stride_y + (7-x)*stride_x];
+			tmp_curr[y*4+x] = (bpi*fpi - bmi*fmi) / (bpi - bmi);
+		}
+	}
+
+	// copy f-(i)
+	for (int y = 0; y < 8; y++) {
+		for (int x = 0; x < 4; x++) {
+			prev->c[y*stride_y + (x+4)*stride_x] = tmp_prev[y*4+x];
+		}
+	}
+
+	// copy f+(i)
+	for (int y = 0; y < 8; y++) {
+		for (int x = 0; x < 4; x++) {
+			curr->c[y*stride_y + x*stride_x] = tmp_curr[y*4+x];
+		}
+	}
+}
+
+int inverse_ldct(struct context *context)
+{
+	init_lut_dct();
+	int err = inverse_lut_transform(context);
+	RETURN_IF(err);
+
+	for (int i = 0; i < 256; ++i) {
+		if (context->component[i].int_buffer != NULL) {
+			printf("Folding component %i...\n", i);
+
+			size_t b_x = context->component[i].b_x;
+			size_t b_y = context->component[i].b_y;
+			
+			// rows
+			for (int y = 0; y < b_y; y++) {
+				for (int x = 1; x < b_x; x++) {
+					struct flt_block *curr = &context->component[i].flt_buffer[y*b_x + x];
+					struct flt_block *prev = curr - 1;
+					ldct_unfold_blocks(prev, curr, 1, 8);
+				}
+			}
+
+			// columns
+			for (int y = 1; y < b_y; y++) {
+				for (int x = 0; x < b_x; x++) {
+					struct flt_block *curr = &context->component[i].flt_buffer[y*b_x + x];
+					struct flt_block *prev = curr - b_x;
+					ldct_unfold_blocks(prev, curr, 8, 1);
+				}
+			}
+		}
+	}
+
+	return conv_frame_to_blocks(context);
+}
+
+int forward_ldct(struct context *context)
+{
+	int err = conv_frame_to_blocks(context);
+	RETURN_IF(err);
+
+	for (int i = 0; i < 256; ++i) {
+		if (context->component[i].int_buffer != NULL) {
+			printf("Folding component %i...\n", i);
+
+			size_t b_x = context->component[i].b_x;
+			size_t b_y = context->component[i].b_y;
+			
+			// rows
+			for (int y = 0; y < b_y; y++) {
+				for (int x = 1; x < b_x; x++) {
+					struct flt_block *curr = &context->component[i].flt_buffer[y*b_x + x];
+					struct flt_block *prev = curr - 1;
+					ldct_fold_blocks(prev, curr, 1, 8);
+				}
+			}
+
+			// columns
+			for (int y = 1; y < b_y; y++) {
+				for (int x = 0; x < b_x; x++) {
+					struct flt_block *curr = &context->component[i].flt_buffer[y*b_x + x];
+					struct flt_block *prev = curr - b_x;
+					ldct_fold_blocks(prev, curr, 8, 1);
+				}
+			}
+		}
+	}
+
 	init_lut_dct();
 	return forward_lut_transform(context);
 }
@@ -295,11 +471,17 @@ int forward_dct(struct context *context)
 int inverse_dcht(struct context *context)
 {
 	init_lut_dcht();
-	return inverse_lut_transform(context);
+	int err = inverse_lut_transform(context);
+	RETURN_IF(err);
+
+	return conv_frame_to_blocks(context);
 }
 
 int forward_dcht(struct context *context)
 {
+	int err = conv_frame_to_blocks(context);
+	RETURN_IF(err);
+
 	init_lut_dcht();
 	return forward_lut_transform(context);
 }
@@ -307,11 +489,17 @@ int forward_dcht(struct context *context)
 int inverse_wht(struct context *context)
 {
 	init_lut_wht();
-	return inverse_lut_transform(context);
+	int err = inverse_lut_transform(context);
+	RETURN_IF(err);
+
+	return conv_frame_to_blocks(context);
 }
 
 int forward_wht(struct context *context)
 {
+	int err = conv_frame_to_blocks(context);
+	RETURN_IF(err);
+
 	init_lut_wht();
 	return forward_lut_transform(context);
 }
@@ -319,11 +507,17 @@ int forward_wht(struct context *context)
 int inverse_dht(struct context *context)
 {
 	init_lut_dht(1);
-	return inverse_lut_transform(context);
+	int err = inverse_lut_transform(context);
+	RETURN_IF(err);
+
+	return conv_frame_to_blocks(context);
 }
 
 int forward_dht(struct context *context)
 {
+	int err = conv_frame_to_blocks(context);
+	RETURN_IF(err);
+
 	init_lut_dht(0);
 	return forward_lut_transform(context);
 }

@@ -15,6 +15,10 @@ int inverse_dct(struct context *context);
 
 int forward_dct(struct context *context);
 
+int inverse_ldct(struct context *context);
+
+int forward_ldct(struct context *context);
+
 int inverse_dcht(struct context *context);
 
 int forward_dcht(struct context *context);

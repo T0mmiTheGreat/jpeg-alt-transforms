@@ -32,6 +32,7 @@ enum {
 
 enum transform_type {
 	TRANSF_DCT,
+	TRANSF_LDCT,
 	TRANSF_DCHT,
 	TRANSF_WHT,
 	TRANSF_DHT,

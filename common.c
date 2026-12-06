@@ -13,6 +13,10 @@ int parse_transform_type(const char *s, enum transform_type *transform_type)
 		*transform_type = TRANSF_DCT;
 		return 1;
 	}
+	else if (strcasecmp(s, "ldct") == 0) {
+		*transform_type = TRANSF_LDCT;
+		return 1;
+	}
 	else if (strcasecmp(s, "dcht") == 0) {
 		*transform_type = TRANSF_DCHT;
 		return 1;
